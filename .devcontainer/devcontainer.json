@@ -1,7 +1,15 @@
 {
+  "name": "Default Image + Real 64GB Mount",
   "hostRequirements": {
-    "cpus": 8,
+    "cpus": 4,
     "memory": "16gb",
-    "storage": "64gb"
-  }
+    "storage": "32gb"
+  },
+  "runArgs": [
+    "--cap-add=SYS_ADMIN",
+    "--device=/dev/fuse",
+    "--security-opt=apparmor:unconfined"
+  ],
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y rclone && sudo apt-get clean && mkdir -p ~/.config/rclone /workspaces/64gb && printf '%s' \"$RCLONE_CONF\" > ~/.config/rclone/rclone.conf && rclone mount real64: /workspaces/64gb --vfs-cache-mode writes --daemon",
+  "postStartCommand": "mountpoint -q /workspaces/64gb || (mkdir -p ~/.config/rclone /workspaces/64gb && printf '%s' \"$RCLONE_CONF\" > ~/.config/rclone/rclone.conf && rclone mount real64: /workspaces/64gb --vfs-cache-mode writes --daemon)"
 }
