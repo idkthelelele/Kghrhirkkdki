@@ -9,13 +9,16 @@ jobs:
 
     steps:
       - name: Sync Minimal TWRP 4.4 Source on Host
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo apt-get update && sudo apt-get install -y git repo python3
+          sudo apt-get update && sudo apt-get install -y git repo python3 gh
           git config --global user.name "TWRP Builder"
-          git config --global user.email "builder@https://github.com"
+          git config --global user.email "builder@local"
 
           mkdir -p ~/twrp && cd ~/twrp
-          repo init --depth=1 -u https://github.com/TeamWin/android_bootable_recovery -b twrp-4.4
+          gh repo clone minimal-manifest-twrp/platform_manifest_twrp_omni ~/manifest -- -b twrp-4.4 --depth=1
+          repo init --depth=1 -u ~/manifest -b twrp-4.4
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
       - name: Compile KitKat TWRP Inside Ubuntu 14.04 Container
