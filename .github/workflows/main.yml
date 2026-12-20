@@ -8,6 +8,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: twrp-lollipop-x86_64-ccache-${{ github.run_id }}
+          restore-keys: |
+            twrp-lollipop-x86_64-ccache-
+
       - name: Sync Minimal TWRP 5.1 Source on Host
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -16,32 +24,43 @@ jobs:
           git config --global user.name "TWRP Builder"
           git config --global user.email "builder@local"
 
-          mkdir -p ~/twrp && cd ~/twrp
+          mkdir -p ~/twrp ~/.ccache && cd ~/twrp
           gh repo clone minimal-manifest-twrp/platform_manifest_twrp_omni ~/manifest --no-upstream -- -b twrp-5.1 --depth=1
           repo init --depth=1 -u ~/manifest -b twrp-5.1
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
       - name: Compile Lollipop TWRP Inside Ubuntu 16.04 Container
         run: |
-          mkdir -p ~/twrp_out
-          docker run --rm -v ~/twrp:/twrp -v ~/twrp_out:/output ubuntu:16.04 bash -c '
-            set -e
-            apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y \
-              git-core gnupg flex bison gperf build-essential zip curl \
-              zlib1g-dev gcc-multilib g++-multilib libc6-dev-i386 \
-              lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z-dev \
-              libgl1-mesa-dev libxml2-utils xsltproc unzip python \
-              bc lzop schedtool openjdk-8-jdk
+          mkdir -p ~/twrp_out ~/.ccache
+          docker run --rm \
+            -v ~/twrp:/twrp \
+            -v ~/twrp_out:/output \
+            -v ~/.ccache:/root/.ccache \
+            ubuntu:16.04 bash -c '
+              set -e
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y \
+                git-core gnupg flex bison gperf build-essential zip curl \
+                zlib1g-dev gcc-multilib g++-multilib libc6-dev-i386 \
+                lib32ncurses5-dev x11proto-core-dev libx11-dev lib32z-dev \
+                libgl1-mesa-dev libxml2-utils xsltproc unzip python \
+                bc lzop schedtool openjdk-8-jdk ccache
 
-            DIR=/twrp/device/generic/twrp_x86_64
-            mkdir -p $DIR/recovery/root/etc
+              export USE_CCACHE=1
+              export CCACHE_DIR=/root/.ccache
+              ccache -M 2G
 
-            cat <<EOF > $DIR/AndroidProducts.mk
+              DIR=/twrp/device/generic/twrp_x86_64
+              mkdir -p $DIR/recovery/root/etc
+
+              # Dummy prebuilt kernel so Android 5.1 enables recoveryimage packaging
+              dd if=/dev/zero of=$DIR/kernel bs=1024 count=64
+
+              cat <<EOF > $DIR/AndroidProducts.mk
           PRODUCT_MAKEFILES := \$(LOCAL_DIR)/omni_twrp_x86_64.mk
           EOF
 
-            cat <<EOF > $DIR/omni_twrp_x86_64.mk
+              cat <<EOF > $DIR/omni_twrp_x86_64.mk
           \$(call inherit-product, \$(SRC_TARGET_DIR)/product/core_64_bit.mk)
           \$(call inherit-product, \$(SRC_TARGET_DIR)/product/base.mk)
           \$(call inherit-product, vendor/omni/config/common.mk)
@@ -53,7 +72,7 @@ jobs:
           PRODUCT_MANUFACTURER := Generic
           EOF
 
-            cat <<EOF > $DIR/BoardConfig.mk
+              cat <<EOF > $DIR/BoardConfig.mk
           TARGET_ARCH := x86_64
           TARGET_ARCH_VARIANT := x86_64
           TARGET_CPU_ABI := x86_64
@@ -64,7 +83,7 @@ jobs:
           TARGET_2ND_CPU_ABI := x86
           TARGET_2ND_CPU_VARIANT := generic
 
-          TARGET_NO_KERNEL := true
+          TARGET_PREBUILT_KERNEL := device/generic/twrp_x86_64/kernel
           BOARD_KERNEL_CMDLINE := console=ttyS0 androidboot.hardware=android_x86_64
           BOARD_KERNEL_PAGESIZE := 2048
 
@@ -78,21 +97,22 @@ jobs:
           TW_NO_SCREEN_BLANK := true
           EOF
 
-            cat <<EOF > $DIR/recovery/root/etc/recovery.fstab
+              cat <<EOF > $DIR/recovery/root/etc/recovery.fstab
           /system      ext4    /dev/block/sda1
           /data        ext4    /dev/block/sda2
           /cache       ext4    /dev/block/sda3
           EOF
 
-            cd /twrp
-            export LC_ALL=C
-            export ALLOW_MISSING_DEPENDENCIES=true
-            source build/envsetup.sh
-            lunch omni_twrp_x86_64-eng
-            mka recoveryimage -j$(nproc --all)
+              cd /twrp
+              export LC_ALL=C
+              export ALLOW_MISSING_DEPENDENCIES=true
+              source build/envsetup.sh
+              lunch omni_twrp_x86_64-eng
+              mka recoveryimage -j$(nproc --all)
 
-            cp /twrp/out/target/product/twrp_x86_64/*.img /output/
-          '
+              ccache -s
+              cp /twrp/out/target/product/twrp_x86_64/*.img /output/
+            '
 
       - name: Upload Lollipop x86_64 TWRP Artifact
         uses: actions/upload-artifact@v4
