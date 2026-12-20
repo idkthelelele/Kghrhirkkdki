@@ -9,7 +9,7 @@ jobs:
 
     steps:
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
           key: twrp-lollipop-x86_64-ccache-${{ github.run_id }}
@@ -49,6 +49,9 @@ jobs:
               export USE_CCACHE=1
               export CCACHE_DIR=/root/.ccache
               ccache -M 2G
+
+              # Replace C++11 nullptr with NULL across all TWRP C++ files so Android 5.1 Clang compiles cleanly
+              find /twrp/bootable/recovery -type f \( -name "*.cpp" -o -name "*.hpp" -o -name "*.h" \) -exec sed -i "s/\bnullptr\b/NULL/g" {} +
 
               DIR=/twrp/device/generic/twrp_x86_64
               mkdir -p $DIR/recovery/root/etc
@@ -113,6 +116,13 @@ jobs:
               ccache -s
               cp /twrp/out/target/product/twrp_x86_64/*.img /output/
             '
+
+      - name: Save ccache Always
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: twrp-lollipop-x86_64-ccache-${{ github.run_id }}
 
       - name: Upload Lollipop x86_64 TWRP Artifact
         uses: actions/upload-artifact@v4
