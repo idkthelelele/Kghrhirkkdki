@@ -1,0 +1,48 @@
+name: Repack Recovery Image With Real Kernel (No Compile)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  repack-recovery:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Import ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: twrp-lollipop-x86_64-ccache-${{ github.run_id }}
+          restore-keys: |
+            twrp-lollipop-x86_64-ccache-
+
+      - name: Download ramdisk-recovery.img From Previous Run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p ~/prev_artifact
+          gh run download --repo "${{ github.repository }}" --name "TWRP-Lollipop-x86_64" --dir ~/prev_artifact
+          ls -lh ~/prev_artifact/
+
+      - name: Install mkbootimg & Grab Real x86_64 Kernel
+        run: |
+          sudo apt-get update && sudo apt-get install -y linux-image-virtual mkbootimg
+          mkdir -p ~/out
+          sudo cp /boot/vmlinuz-* ~/out/kernel
+          sudo chmod 644 ~/out/kernel
+
+      - name: Pack Real recovery.img
+        run: |
+          mkbootimg \
+            --kernel ~/out/kernel \
+            --ramdisk ~/prev_artifact/ramdisk-recovery.img \
+            --cmdline "root=/dev/ram0 rdinit=/init androidboot.hardware=android_x86_64 console=tty0 nomodeset vga=791" \
+            --pagesize 2048 \
+            --output ~/out/recovery.img
+          ls -lh ~/out/recovery.img
+
+      - name: Upload Repacked recovery.img
+        uses: actions/upload-artifact@v4
+        with:
+          name: TWRP-RealKernel-Repacked
+          path: ~/out/recovery.img
